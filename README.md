@@ -23,3 +23,10 @@ On an up-to-date Arch Linux system:
   are gone, it lists them and offers to comment them out (`ALG_DROP_MISSING=1` does that without asking).
 - `bootableusb.sh` only offers USB or removable disks that are big enough, never the disk your system runs from. It
   makes you type the device name to confirm, writes the image, and checks the stick against the ISO.
+
+## ALG App Store
+
+`./buildiso` builds the App Store from [Howarddj/alg-app-store](https://github.com/Howarddj/alg-app-store)
+(`./build-app-store`) and puts that version on the ISO instead of the one in alg-repo.
+To use the alg-repo version instead: `ALG_APP_STORE=upstream ./buildiso`.
+To build from another branch or fork: `ALG_APP_STORE_REF=<branch>` / `ALG_APP_STORE_REPO=<git url>`.

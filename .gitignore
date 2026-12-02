@@ -11,3 +11,8 @@ out/
 user-data
 meta-data
 man/version.rst
+
+# App Store build (build-app-store)
+.app-store-src/
+localrepo/
+.pacman-build.conf

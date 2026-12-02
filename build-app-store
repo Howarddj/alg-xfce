@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Build the ALG App Store from Howarddj/alg-app-store and put it in a local pacman
+# repo (localrepo/), so the ISO gets that version instead of the one in alg-repo.
+# buildiso runs this for you; it prints the path of the repo folder at the end.
+#
+#   ALG_APP_STORE_REPO=<git url>   build from another fork
+#   ALG_APP_STORE_REF=<branch/tag> build another branch or tag (default: main)
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+repo_url=${ALG_APP_STORE_REPO:-https://github.com/Howarddj/alg-app-store.git}
+ref=${ALG_APP_STORE_REF:-main}
+here=$PWD
+src=$here/.app-store-src
+out=$here/localrepo
+
+say() { printf '\e[1;32m==>\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[1;31m==> ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
+
+# Build tools and the App Store's build dependencies
+need=(base-devel git cmake pkgconf qt6-base qt6-svg polkit)
+missing=()
+for p in "${need[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || pacman -Qqg "$p" >/dev/null 2>&1 || missing+=("$p"); done
+if (( ${#missing[@]} )); then
+    say "Installing what's needed to build the App Store: ${missing[*]}"
+    sudo pacman -S --needed --noconfirm "${missing[@]}" >&2
+fi
+
+say "Getting the App Store source ($repo_url, $ref)"
+rm -rf "$src"
+git clone -q --depth 1 --branch "$ref" "$repo_url" "$src" >&2
+[[ -f $src/packaging/PKGBUILD ]] || die "$repo_url has no packaging/PKGBUILD"
+
+say "Building the App Store package"
+if (( EUID == 0 )); then
+    # makepkg refuses to run as root (CI containers): build as a throwaway user
+    id algbuild >/dev/null 2>&1 || useradd -r -m -d /var/tmp/algbuild algbuild
+    chown -R algbuild: "$src"
+    su algbuild -s /bin/bash -c "cd '$src/packaging' && makepkg -f --noconfirm" >&2
+else
+    (cd "$src/packaging" && makepkg -f --noconfirm) >&2
+fi
+
+rm -rf "$out"; mkdir -p "$out"
+cp "$src"/packaging/alg-app-store-*.pkg.tar.zst "$out"/
+repo-add -q "$out/alg-local.db.tar.gz" "$out"/*.pkg.tar.zst >&2
+say "Built $(cd "$out" && ls ./*.pkg.tar.zst)"
+echo "$out"

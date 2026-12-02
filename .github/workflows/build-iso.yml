@@ -74,6 +74,8 @@ jobs:
             if ls "$iso".part* >/dev/null 2>&1; then
               echo "Split into parts (GitHub's 2 GiB limit). The ALG USB Builder app joins them; or: \`cat $iso.part* > $iso\`."
             fi
+            appstore=$(cd ../localrepo 2>/dev/null && ls *.pkg.tar.zst 2>/dev/null | sed 's/-x86_64.pkg.tar.zst//' || true)
+            [ -n "$appstore" ] && echo && echo "App Store: \`$appstore\` from [Howarddj/alg-app-store](https://github.com/Howarddj/alg-app-store)."
             [ -n "$dropped" ] && echo && echo "Packages no longer in the repos, left out of this build: \`$dropped\`"
           } > ../notes.md
           gh release create "$tag" ./* --title "${iso%.iso}" --notes-file ../notes.md --latest

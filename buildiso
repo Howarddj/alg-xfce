@@ -51,15 +51,29 @@ if (( ${#need[@]} )); then
     sudo pacman -S --needed --noconfirm "${need[@]}"
 fi
 
+# --- 1b. ALG App Store from Howarddj/alg-app-store --------------------------
+# Built from the fork and served from a local repo listed first, so the ISO gets it
+# instead of the alg-repo version. ALG_APP_STORE=upstream skips this.
+pacman_conf=pacman.conf
+if [[ ${ALG_APP_STORE:-fork} != upstream ]] \
+   && sed 's/#.*//' packages.x86_64 | awk 'NF {print $1}' | grep -qx alg-app-store; then
+    localrepo=$(./build-app-store) || die "Could not build the App Store (ALG_APP_STORE=upstream uses the alg-repo one)."
+    pacman_conf=.pacman-build.conf
+    awk -v repo="$localrepo" '
+        /^\[core\]/ && !done { print "[alg-local]\nSigLevel = Optional TrustAll\nServer = file://" repo "\n"; done=1 }
+        { print }' pacman.conf > "$pacman_conf"
+    say "Using the App Store from Howarddj/alg-app-store"
+fi
+
 # --- 2. preflight: is every package still in the repos? ---------------------
-# Uses the profile's own pacman.conf (Arch + ALG repos) with a throwaway database,
+# Uses the profile's own pacman.conf (plus alg-local, see 1b) (Arch + ALG repos) with a throwaway database,
 # so the host's pacman state is not touched.
 mapfile -t pkgs < <(sed 's/#.*//' packages.x86_64 | awk 'NF {print $1}')
 say "Checking ${#pkgs[@]} packages against the current repos"
 dbdir=$(mktemp -d); trap 'sudo rm -rf "$dbdir"' EXIT
-sudo pacman --config pacman.conf --dbpath "$dbdir" -Sy >/dev/null \
+sudo pacman --config "$pacman_conf" --dbpath "$dbdir" -Sy >/dev/null \
     || die "Could not sync the repos listed in pacman.conf (network or ALG repo down?)."
-mapfile -t missing < <(sudo pacman --config pacman.conf --dbpath "$dbdir" -Sp --print-format '%n' "${pkgs[@]}" 2>&1 >/dev/null \
+mapfile -t missing < <(sudo pacman --config "$pacman_conf" --dbpath "$dbdir" -Sp --print-format '%n' "${pkgs[@]}" 2>&1 >/dev/null \
     | sed -n 's/^error: target not found: //p')
 
 if (( ${#missing[@]} )); then
@@ -83,7 +97,7 @@ fi
 [[ -d work ]] && { say "Removing the old work/ folder"; sudo rm -rf work; }
 mkdir -p out
 say "Building ${iso_name} (takes a while; don't interrupt it)"
-sudo mkarchiso -v -w ./work -o ./out .
+sudo mkarchiso -v -C "$pacman_conf" -w ./work -o ./out .
 sudo rm -rf work
 iso=$(ls -t out/"${iso_name}"-*.iso | head -1)
 sudo chown "$(id -u):$(id -g)" out "$iso"
