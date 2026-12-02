@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Build the ALG live ISO for this edition with the current Arch Linux packages,
+# then (optionally) write it to a USB stick with ./bootableusb.sh.
+#
+#   ./buildiso              build, then ask whether to write a USB stick
+#   ./buildiso --usb        build, then go straight to the USB step
+#   ./buildiso --check      only check that every package is still in the repos
+#
+# ALG_DROP_MISSING=1 comments out packages that are no longer in the repos
+# without asking (for unattended builds).
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+MIN_ARCHISO=92          # archiso release that matches the 2026.12 Arch ISO
+mode=build
+case "${1:-}" in
+    --usb)   mode=usb ;;
+    --check) mode=check ;;
+    "")      ;;
+    *) echo "usage: $0 [--usb | --check]" >&2; exit 2 ;;
+esac
+
+say()  { printf '\e[1;32m==>\e[0m %s\n' "$*"; }
+warn() { printf '\e[1;33m==> WARNING:\e[0m %s\n' "$*" >&2; }
+die()  { printf '\e[1;31m==> ERROR:\e[0m %s\n' "$*" >&2; exit 1; }
+
+command -v pacman >/dev/null || die "This must be run on Arch Linux (pacman not found)."
+[[ -f profiledef.sh && -f packages.x86_64 ]] || die "Run this from an ALG edition folder."
+# profiledef.sh expects mkarchiso's associative arrays to exist
+# shellcheck disable=SC2016
+iso_name=$(bash -c 'declare -A file_permissions; source ./profiledef.sh && echo "$iso_name"')
+
+# --- 1. archiso, recent enough for today's packages -------------------------
+archiso_ver() { pacman -Q archiso 2>/dev/null | awk '{split($2, v, "-"); print v[1]}'; }
+if [[ -z $(archiso_ver) ]] || (( $(archiso_ver) < MIN_ARCHISO )); then
+    say "Installing/updating archiso (need $MIN_ARCHISO or newer; a full -Syu avoids a partial upgrade)"
+    sudo pacman -Syu --needed archiso
+fi
+(( $(archiso_ver) >= MIN_ARCHISO )) || die "archiso $(archiso_ver) is still older than $MIN_ARCHISO. Check your mirrors."
+say "archiso $(archiso_ver)"
+
+# --- 2. preflight: is every package still in the repos? ---------------------
+# Uses the profile's own pacman.conf (Arch + ALG repos) with a throwaway database,
+# so the host's pacman state is not touched.
+mapfile -t pkgs < <(sed 's/#.*//' packages.x86_64 | awk 'NF {print $1}')
+say "Checking ${#pkgs[@]} packages against the current repos"
+dbdir=$(mktemp -d); trap 'sudo rm -rf "$dbdir"' EXIT
+sudo pacman --config pacman.conf --dbpath "$dbdir" -Sy >/dev/null \
+    || die "Could not sync the repos listed in pacman.conf (network or ALG repo down?)."
+mapfile -t missing < <(sudo pacman --config pacman.conf --dbpath "$dbdir" -Sp --print-format '%n' "${pkgs[@]}" 2>&1 >/dev/null \
+    | sed -n 's/^error: target not found: //p')
+
+if (( ${#missing[@]} )); then
+    warn "These packages are no longer in the repos: ${missing[*]}"
+    drop=${ALG_DROP_MISSING:-}
+    if [[ -z $drop && -t 0 ]]; then
+        read -rp "Comment them out of packages.x86_64 and continue? [y/N] " a
+        [[ $a == [yY]* ]] && drop=1
+    fi
+    [[ $drop == 1 ]] || die "Remove or replace them in packages.x86_64, then run this again."
+    for p in "${missing[@]}"; do
+        sed -i "s/^\(${p//./\\.}\)[[:space:]]*$/# \1  # removed from the repos, $(date +%F)/" packages.x86_64
+    done
+    say "Commented out: ${missing[*]}"
+else
+    say "All packages found"
+fi
+[[ $mode == check ]] && exit 0
+
+# --- 3. build ---------------------------------------------------------------
+[[ -d work ]] && { say "Removing the old work/ folder"; sudo rm -rf work; }
+mkdir -p out
+say "Building ${iso_name} (takes a while; don't interrupt it)"
+sudo mkarchiso -v -w ./work -o ./out .
+sudo rm -rf work
+iso=$(ls -t out/"${iso_name}"-*.iso | head -1)
+sudo chown "$(id -u):$(id -g)" out "$iso"
+(cd out && sha256sum "$(basename "$iso")" > "$(basename "$iso").sha256")
+say "Built $iso ($(du -h "$iso" | cut -f1))"
+
+# --- 4. USB -----------------------------------------------------------------
+if [[ $mode == usb ]]; then
+    exec ./bootableusb.sh "$iso"
+elif [[ -t 0 ]]; then
+    read -rp "Write it to a USB stick now? [y/N] " a
+    [[ $a == [yY]* ]] && exec ./bootableusb.sh "$iso"
+fi
+echo "To write it later: ./bootableusb.sh"
