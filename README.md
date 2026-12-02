@@ -1,6 +1,12 @@
 # alg-xfce
 ALG edition with customized  XFCE 4.
 
+## Ready-made ISOs
+
+The *Build ISO* workflow (`.github/workflows/build-iso.yml`) builds this edition with the current Arch packages on the
+2nd of every month, and when run by hand (Actions → Build ISO → Run workflow) or by pushing an `iso-*` tag. Each build
+is published under Releases, which is where the ALG USB Builder app (Linux and Windows) downloads it from.
+
 ## Build the ISO and a bootable USB stick (Arch Linux, December 2026)
 
 On an up-to-date Arch Linux system:
