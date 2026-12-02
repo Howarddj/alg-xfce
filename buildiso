@@ -39,6 +39,18 @@ fi
 (( $(archiso_ver) >= MIN_ARCHISO )) || die "archiso $(archiso_ver) is still older than $MIN_ARCHISO. Check your mirrors."
 say "archiso $(archiso_ver)"
 
+# Tools mkarchiso needs on this machine (not on the ISO). grub is only an optional
+# dependency of archiso, but the profile's uefi.grub boot mode needs it. Installing the
+# grub package only adds its tools; it does not change this computer's boot loader.
+need=()
+for t in grub-mkstandalone:grub mkfs.fat:dosfstools mcopy:mtools mksquashfs:squashfs-tools; do
+    command -v "${t%%:*}" >/dev/null || need+=("${t#*:}")
+done
+if (( ${#need[@]} )); then
+    say "Installing build tools: ${need[*]}"
+    sudo pacman -S --needed --noconfirm "${need[@]}"
+fi
+
 # --- 2. preflight: is every package still in the repos? ---------------------
 # Uses the profile's own pacman.conf (Arch + ALG repos) with a throwaway database,
 # so the host's pacman state is not touched.
