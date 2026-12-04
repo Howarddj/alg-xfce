@@ -1,3 +1,8 @@
+> **Archived (December 2026).** This fork is no longer maintained. Its monthly ISO builds have stopped, and the
+> releases here are left as they were. To make an Arch Linux USB stick with a live desktop (KDE Plasma, GNOME, Xfce,
+> Cinnamon, MATE or LXQt), built fresh from the current Arch packages, use
+> [ALG USB Builder](https://github.com/Howarddj/alg-usb-builder) on Linux or Windows.
+
 # alg-xfce
 ALG edition with customized  XFCE 4.
 
